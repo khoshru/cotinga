@@ -631,3 +631,14 @@
   .gym-library-search .gym-search-name { grid-column: 1 / -1; }
 }
 .gym-space img[src*="/gym/exercises/workout-guide/"] { background: #223e32; }
+
+.gym-library-search { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.gym-search-input-row { display: flex; align-items: stretch; gap: 8px; }
+.gym-search-input-row input { flex: 1 1 auto; min-width: 0; }
+.gym-search-input-row button { flex: none; }
+.gym-search-filters summary { cursor: pointer; color: var(--mint); padding-block: 8px; }
+.gym-search-filters[open] { grid-column: 1 / -1; }
+.gym-filter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 14px; margin-top: 10px; }
+.gym-filter-fields > .field { min-width: 0; }
+.gym-search-clear { justify-self: end; font-size: 12px; padding-block: 8px; }
+.gym-search-clear[hidden], .gym-library-search [data-search-status]:empty { display: none; }

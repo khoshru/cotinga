@@ -3860,3 +3860,6 @@ msgstr "طناب بتل روپ و مهار ایمن"
 
 msgid "Jump rope"
 msgstr "طناب زدن"
+
+msgid "Filters"
+msgstr "فیلترها"

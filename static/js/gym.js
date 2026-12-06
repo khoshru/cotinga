@@ -52,6 +52,7 @@
       const activeController = new AbortController();
       controller = activeController;
       const params = new URLSearchParams(new FormData(search));
+      search.querySelector('[data-clear-search]').hidden = !['q','muscle','equipment','mode','setting','custom'].some((key) => params.get(key));
       const url = new URL(location.href);
       url.search = params.toString();
       const fragmentUrl = new URL(url);
@@ -62,8 +63,9 @@
         await pickerQueue;
         const response = await fetch(fragmentUrl, {credentials:'same-origin', signal:activeController.signal});
         if (!response.ok) throw new Error();
-        if (controller !== activeController) return;
-        const documentFragment = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const html = await response.text();
+        if (controller !== activeController || activeController.signal.aborted) return;
+        const documentFragment = new DOMParser().parseFromString(html, 'text/html');
         const results = documentFragment.getElementById('gym-exercise-results');
         if (!results) throw new Error();
         root.querySelector('#gym-exercise-results').replaceWith(results);
@@ -74,7 +76,7 @@
         if (error.name !== 'AbortError') status.textContent = gettext('Search is unavailable. Press Search to try again.');
       }
     }
-    search.addEventListener('input', (event) => { if (event.target.name === 'q') { clearTimeout(debounce); debounce = setTimeout(searchExercises, 250); } });
+    search.addEventListener('input', (event) => { if (event.target.name === 'q') { controller?.abort(); clearTimeout(debounce); debounce = setTimeout(searchExercises, 160); } });
     search.addEventListener('change', (event) => { if (event.target.name !== 'q') searchExercises(); });
     search.addEventListener('submit', (event) => { event.preventDefault(); clearTimeout(debounce); searchExercises(); });
   }
@@ -85,14 +87,17 @@
     const onlySelected = routinePicker.querySelector('[data-selected-only]');
     const choices = [...routinePicker.querySelectorAll('[data-choice]')];
     const chosenOrder = [...routinePicker.querySelectorAll('input[name=exercises]:checked')].map((input) => input.value);
-    const normalize = (value) => value.toLocaleLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک');
+    const grid = routinePicker.querySelector('.gym-choice-grid');
+    const byId = new Map(choices.map((choice) => [choice.querySelector('input').value, choice]));
+    let matchingIds = null;
+    let searchTimer;
+    let activeSearch;
+
     function renderChoices() {
-      const words = normalize(query.value).trim().split(/\s+/).filter(Boolean);
       let visible = 0;
       choices.forEach((choice) => {
         const input = choice.querySelector('input');
-        const matches = words.every((word) => normalize(choice.dataset.search).includes(word));
-        choice.hidden = !matches || (onlySelected.checked && !input.checked);
+        choice.hidden = (matchingIds !== null && !matchingIds.has(input.value)) || (onlySelected.checked && !input.checked);
         choice.classList.toggle('is-selected', input.checked);
         if (!choice.hidden) visible++;
       });
@@ -121,7 +126,42 @@
       }
       renderChoices();
     });
-    query.addEventListener('input', renderChoices);
+    function updateResults() {
+      clearTimeout(searchTimer);
+      activeSearch?.abort();
+      const text = query.value.trim();
+      if (!text) {
+        matchingIds = null;
+        grid.replaceChildren(...choices);
+        grid.scrollTop = 0;
+        renderChoices();
+        return;
+      }
+      // Show immediate local matches while the library ranks names, aliases and typos.
+      const normalize = (value) => value.toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک');
+      const words = normalize(text).split(/[\s\-]+/).filter(Boolean);
+      matchingIds = new Set([...byId].filter(([,choice]) => words.every((word) => normalize(choice.dataset.search).includes(word))).map(([id]) => id));
+      renderChoices();
+      const controller = new AbortController();
+      activeSearch = controller;
+      searchTimer = setTimeout(async () => {
+        const url = new URL(routinePicker.dataset.searchUrl, location.origin);
+        url.search = new URLSearchParams({q: text, format: 'ids'});
+        try {
+          const response = await fetch(url, {signal: controller.signal, credentials: 'same-origin'});
+          if (!response.ok) return;
+          const {ids} = await response.json();
+          if (controller.signal.aborted || !Array.isArray(ids)) return;
+          matchingIds = new Set(ids.map(String));
+          const ordered = [...matchingIds].map((id) => byId.get(id)).filter(Boolean);
+          // Keep hidden checkboxes in the form so selections survive new searches.
+          grid.replaceChildren(...ordered, ...choices.filter((choice) => !matchingIds.has(choice.querySelector('input').value)));
+          grid.scrollTop = 0;
+          renderChoices();
+        } catch { /* Local filtering stays available offline. */ }
+      }, 160);
+    }
+    query.addEventListener('input', updateResults);
     query.addEventListener('keydown', (event) => { if (event.key === 'Enter') event.preventDefault(); });
     routinePicker.closest('form').addEventListener('formdata', (event) => {
       event.formData.delete('exercises');

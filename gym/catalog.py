@@ -62,24 +62,6 @@ def movement_details() -> dict[str, Any]:
         return dict(json.load(f))
 
 
-def matching_movements(term: str) -> list[str]:
-    return [
-        slug
-        for slug, item in movement_details().items()
-        if term.casefold()
-        in (
-            " ".join(
-                str(item.get(key, ""))
-                for key in ("focus", "kind", "cue", "cue_fa", "cue_ka")
-            )
-            + " "
-            + FOCUS_SEARCH.get(item.get("focus", ""), "")
-        )
-        .replace("_", " ")
-        .casefold()
-    ]
-
-
 def equipment_requirements(exercise: Exercise) -> set[str]:
     """Fixtures are never silently assumed from primary equipment availability."""
     if exercise.owner_id or exercise.equipment == "machine":

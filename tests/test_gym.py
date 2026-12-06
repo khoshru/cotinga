@@ -1012,3 +1012,48 @@ def test_exercise_references_are_local_and_private_exercises_cannot_impersonate_
         equipment="other",
     )
     assert not custom.media
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("db rdl", "dumbbell-romanian-deadlift"),
+        ("benhc press dumbbell", "dumbbell-bench-press"),
+        ("pushups", "push-up"),
+        ("BB OHP", "barbell-overhead-press"),
+        ("پرس سينه با دمبل", "dumbbell-bench-press"),
+        ("ჰანტელით წოლჭიმი", "dumbbell-bench-press"),
+    ],
+)
+def test_library_and_routine_picker_rank_the_same_lift(
+    client: Client, query: str, expected: str
+) -> None:
+    page = client.get("/gym/exercises/", {"q": query}).context["page"]
+    ids = client.get("/gym/exercises/", {"q": query, "format": "ids"}).json()["ids"]
+    assert page[0].slug == expected
+    assert [exercise.pk for exercise in page] == ids[:24]
+
+
+def test_routine_search_respects_owner_archive_and_equipment(
+    client: Client, owner: User
+) -> None:
+    other = User.objects.create_user("private-search@example.com", "test-only")
+    for user, archived, equipment in [
+        (owner, False, "band"),
+        (owner, True, "band"),
+        (other, False, "band"),
+        (owner, False, "dumbbell"),
+    ]:
+        Exercise.objects.create(
+            owner=user,
+            name="Custom suitcase curl",
+            muscle="biceps",
+            equipment=equipment,
+            archived=archived,
+        )
+    ids = client.get(
+        "/gym/exercises/", {"q": "suitcase curls", "format": "ids", "equipment": "band"}
+    ).json()["ids"]
+    assert len(ids) == 1
+    found = Exercise.objects.get(pk=ids[0])
+    assert found.owner == owner and not found.archived and found.equipment == "band"

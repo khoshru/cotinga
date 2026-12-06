@@ -28,7 +28,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from accounts.models import User
 from tracker.models import WeightEntry
 
-from .catalog import equipment_requirements, matching_movements, movement_details
+from .catalog import equipment_requirements, movement_details
 from .forms import (
     BodyweightForm,
     ExerciseForm,
@@ -52,6 +52,7 @@ from .models import (
 from .momentum import training_momentum
 from .record_views import record_fragments, workout_record_context
 from .records import record_book
+from .search import ranked_exercises
 from .services import (
     MAX_EXERCISES,
     MAX_SETS,
@@ -155,13 +156,6 @@ def library(request: HttpRequest) -> HttpResponse:
     )
     query = request.GET.get("q", "")[:120].strip()
     details = movement_details()
-    for term in query.replace("-", " ").split()[:8]:
-        queryset = queryset.filter(
-            Q(name__icontains=term)
-            | Q(name_fa__icontains=term)
-            | Q(name_ka__icontains=term)
-            | Q(owner__isnull=True, slug__in=matching_movements(term))
-        )
     for field in ("muscle", "equipment", "mode"):
         value = request.GET.get(field, "")
         if field == "muscle" and value == "upper_back":
@@ -207,8 +201,11 @@ def library(request: HttpRequest) -> HttpResponse:
     params = request.GET.copy()
     params.pop("page", None)
     params.pop("fragment", None)
+    results = ranked_exercises(queryset, query) if query else queryset
+    if request.GET.get("format") == "ids":
+        return JsonResponse({"ids": [e.pk for e in results]})
     context = {
-        "page": Paginator(queryset, 24).get_page(request.GET.get("page")),
+        "page": Paginator(results, 24).get_page(request.GET.get("page")),
         "query": query,
         "filters": request.GET,
         "muscles": [

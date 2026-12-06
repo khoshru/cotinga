@@ -3881,3 +3881,6 @@ msgstr "სავარჯიშო თოკები და უსაფრთ
 
 msgid "Jump rope"
 msgstr "სახტუნაო თოკი"
+
+msgid "Filters"
+msgstr "ფილტრები"
