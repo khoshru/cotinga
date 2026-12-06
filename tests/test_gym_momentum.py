@@ -285,7 +285,7 @@ def test_training_home_renders_goal_momentum_and_recent_records(
 
 def test_goal_reached_and_empty_archive_states(client: Client, owner: User) -> None:
     client.force_login(owner)
-    saved_workout(owner)
+    saved_workout(owner, timezone.localdate())
     client.post("/gym/", {"weekly_goal": 1})
     response = client.get("/gym/")
     assert response.context["weekly_remaining"] == 0
