@@ -62,9 +62,11 @@ from .services import (
     exercises_for,
     line_chart,
     previous_exercises,
+    routine_signature,
     start_workout,
     timer_action,
     training_summary,
+    update_source_routine,
     workout_state,
     workout_totals,
 )
@@ -467,7 +469,7 @@ def routine_action(request: HttpRequest, pk: int, action: str) -> HttpResponse:
                     ]
                 )
                 return redirect("gym:routine", pk=duplicate.pk)
-            elif action in ("update", "remove", "up", "down"):
+            elif action in ("update", "remove", "up", "down", "move"):
                 row = get_object_or_404(
                     RoutineExercise,
                     pk=integer(request.POST.get("row")),
@@ -483,7 +485,14 @@ def routine_action(request: HttpRequest, pk: int, action: str) -> HttpResponse:
                 elif action == "remove":
                     row.delete()
                 else:
-                    reorder(list(routine.exercises.all()), row.pk, action)
+                    order = reorder(
+                        list(routine.exercises.all()),
+                        row.pk,
+                        action,
+                        request.POST.get("position"),
+                    )
+                    if json_request(request):
+                        return JsonResponse({"ok": True, "order": order})
             else:
                 raise Http404
         except (forms.ValidationError, ValueError) as exc:
@@ -501,15 +510,19 @@ def routine_action(request: HttpRequest, pk: int, action: str) -> HttpResponse:
     return redirect("gym:routine", pk=routine.pk)
 
 
-def reorder(rows: Any, pk: int, direction: str) -> None:
+def reorder(rows: Any, pk: int, direction: str, position: str | None) -> list[int]:
     index = next(i for i, row in enumerate(rows) if row.pk == pk)
-    other = index - 1 if direction == "up" else index + 1
+    if direction == "move":
+        other = integer(position, maximum=len(rows)) - 1
+    else:
+        other = index - 1 if direction == "up" else index + 1
     if 0 <= other < len(rows):
-        rows[index], rows[other] = rows[other], rows[index]
-    for position, row in enumerate(rows):
-        row.position = position
+        rows.insert(other, rows.pop(index))
+    for offset, row in enumerate(rows):
+        row.position = offset
     if rows:
         type(rows[0]).objects.bulk_update(rows, ["position"])
+    return [row.pk for row in rows]
 
 
 @login_required
@@ -574,11 +587,24 @@ def workout_page(
                 ),
             }
         )
+    source_routine = (
+        session.routine if session.status == Workout.Status.ACTIVE else None
+    )
+    if source_routine and (
+        source_routine.user_id != session.user_id or source_routine.archived
+    ):
+        source_routine = None
+    source_signature = routine_signature(source_routine) if source_routine else ""
     return render(
         request,
         "gym/workout.html",
         {
             "session": session,
+            "source_routine": source_routine,
+            "source_signature": source_signature,
+            "auto_update_routine": bool(
+                source_signature and session.routine_signature == source_signature
+            ),
             **record_context,
             "cards": cards,
             "state": workout_state(session),
@@ -616,6 +642,7 @@ def workout_action(request: HttpRequest, pk: UUID) -> HttpResponse:
     user = cast(User, request.user)
     destination = ""
     reload_page = False
+    order = None
     bound: SetForm | BodyweightForm | WorkoutForm | None = None
     with transaction.atomic():
         User.objects.select_for_update().only("pk").get(pk=user.pk)
@@ -695,6 +722,7 @@ def workout_action(request: HttpRequest, pk: UUID) -> HttpResponse:
                 "exercise_options",
                 "up",
                 "down",
+                "move",
             ):
                 row = get_object_or_404(
                     WorkoutExercise,
@@ -740,8 +768,13 @@ def workout_action(request: HttpRequest, pk: UUID) -> HttpResponse:
                         raise ValueError(form_error(options))
                     options.save()
                 else:
-                    reorder(list(session.exercises.all()), row.pk, action)
-                reload_page = True
+                    order = reorder(
+                        list(session.exercises.all()),
+                        row.pk,
+                        action,
+                        request.POST.get("position"),
+                    )
+                reload_page = order is None
             elif action == "remove_set":
                 entry = get_object_or_404(
                     WorkoutSet,
@@ -827,6 +860,10 @@ def workout_action(request: HttpRequest, pk: UUID) -> HttpResponse:
                                 "Some sets are unfinished. Complete them, or confirm that you want to finish without them."
                             )
                         )
+                    if request.POST.get("update_routine") == "on":
+                        update_source_routine(
+                            session, request.POST.get("routine_signature", "")
+                        )
                     if session.paused_at:
                         session.paused_seconds += max(
                             0, int((now - session.paused_at).total_seconds())
@@ -890,7 +927,7 @@ def workout_action(request: HttpRequest, pk: UUID) -> HttpResponse:
                         routine=routine,
                         exercise=row.exercise,
                         position=row.position,
-                        sets=min(20, len(source) or 3),
+                        sets=min(MAX_SETS, len(source) or 3),
                         reps=last.reps if last and last.reps else 10,
                         weight=last.weight if last else None,
                         seconds=last.seconds if last and last.seconds else 60,
@@ -931,6 +968,7 @@ def workout_action(request: HttpRequest, pk: UUID) -> HttpResponse:
                 "state": workout_state(session),
                 "records": feedback,
                 "reload": reload_page,
+                "order": order,
                 "redirect": destination,
             }
         )

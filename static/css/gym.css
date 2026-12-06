@@ -631,6 +631,34 @@
   .gym-library-search .gym-search-name { grid-column: 1 / -1; }
 }
 .gym-space img[src*="/gym/exercises/workout-guide/"] { background: #223e32; }
+.gym-order-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.gym-order-controls select, .gym-order-controls .icon-button {
+  min-height: 40px;
+  border: 1px solid #496758;
+  border-radius: 8px;
+  background: #1c3529;
+  color: var(--text);
+}
+.gym-order-controls select { width: auto; padding: 4px 6px; font-variant-numeric: tabular-nums; }
+.gym-order-controls .icon-button { width: 40px; font-size: 17px; }
+.gym-order-controls button:disabled { opacity: .38; }
+.gym-order-controls [data-order-status]:empty { display: none; }
+.gym-order-controls [data-order-status]:not(:empty) { flex-basis: 100%; font-size: 12px; }
+@media (max-width: 700px) {
+  .gym-routine-row > .gym-row-heading { flex-wrap: wrap; }
+  .gym-routine-row > .gym-row-heading > div { flex: 1 1 48%; }
+  .gym-order-controls { grid-column: 1 / -1; margin-block-start: 4px; }
+  .gym-order-controls select { min-height: 44px; font-size: 16px; }
+  .gym-order-controls .icon-button { min-height: 44px; width: 44px; }
+}
 
 .gym-library-search { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .gym-search-input-row { display: flex; align-items: stretch; gap: 8px; }

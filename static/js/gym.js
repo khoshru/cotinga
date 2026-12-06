@@ -179,6 +179,77 @@
     while (ancestor) { ancestor.open = true; ancestor = ancestor.parentElement.closest('details'); }
   }, true);
 
+  const orderCards = () => [...root.querySelectorAll('[data-order-id]')];
+  let savedOrder = orderCards().map(card => card.dataset.orderId);
+  let pendingRoutineMoves = 0;
+  let routineSaves = Promise.resolve();
+  function showOrder(ids, movedCard) {
+    const cards = orderCards();
+    const byId = new Map(cards.map(card => [card.dataset.orderId, card]));
+    const ordered = ids.map(id => byId.get(String(id)));
+    if (!ordered.length || ordered.length !== cards.length || ordered.some(card => !card)) return;
+    const active = document.activeElement;
+    // Move the existing nodes so open notes, unsaved fields and their event handlers survive.
+    let cursor = cards[0];
+    for (const [index, card] of ordered.entries()) {
+      if (card !== cursor) cursor.parentNode.insertBefore(card, cursor);
+      cursor = card.nextElementSibling;
+      const controls = card.querySelector('[data-order-controls]');
+      if (!controls) continue;
+      controls.elements.position.value = String(index + 1);
+      controls.querySelector('[data-shift="-1"]').disabled = index === 0;
+      controls.querySelector('[data-shift="1"]').disabled = index === ordered.length - 1;
+      const ordinal = card.querySelector('[data-order-number]');
+      if (ordinal) ordinal.textContent = String(index + 1);
+    }
+    const anchor = root.querySelector('#gym-first-set');
+    if (anchor) {
+      anchor.removeAttribute('id');
+      ordered[0].querySelector('[data-set-wrapper]')?.setAttribute('id', 'gym-first-set');
+    }
+    if (active && active !== document.body) {
+      const target = active.disabled ? active.closest('[data-order-controls]')?.elements.position : active;
+      if (target && document.activeElement !== target) target.focus({preventScroll:true});
+    }
+    if (movedCard) movedCard.querySelector('[data-order-controls]').scrollIntoView({block:'nearest'});
+  }
+  root.querySelectorAll('[data-order-controls]').forEach(form => {
+    const select = form.elements.position;
+    form.querySelectorAll('[data-shift]').forEach(button => button.addEventListener('click', () => {
+      select.value = String(Number(select.value) + Number(button.dataset.shift));
+      form.requestSubmit();
+    }));
+    select.addEventListener('change', () => form.requestSubmit());
+    form.addEventListener('submit', event => {
+      const card = form.closest('[data-order-id]');
+      const ids = orderCards().map(row => row.dataset.orderId);
+      const current = ids.indexOf(card.dataset.orderId);
+      const destination = Number(select.value) - 1;
+      ids.splice(destination, 0, ...ids.splice(current, 1));
+      showOrder(ids, card);
+      if (form.hasAttribute('data-gym-save')) return; // Uses the versioned workout save queue.
+      event.preventDefault();
+      const data = new FormData(form);
+      const status = form.querySelector('[data-order-status]');
+      pendingRoutineMoves++;
+      status.textContent = gettext('Saving…');
+      routineSaves = routineSaves.then(async () => {
+        try {
+          const response = await fetch(form.getAttribute('action'), {method:'POST', body:data, credentials:'same-origin', headers:{Accept:'application/json'}});
+          if (!response.ok) throw new Error();
+          const result = await response.json();
+          if (!Array.isArray(result.order)) throw new Error();
+          savedOrder = result.order;
+          status.textContent = '';
+        } catch {
+          status.textContent = gettext('Could not save this change. Please try again.');
+        } finally {
+          if (--pendingRoutineMoves === 0) showOrder(savedOrder);
+        }
+      });
+    });
+  });
+
   const workout = root.querySelector('[data-workout]');
   if (!workout) return;
   let state = JSON.parse(document.getElementById('gym-workout-state').textContent);
@@ -282,6 +353,7 @@
             if (check) check.checked = job.form.closest('[data-set-wrapper]').classList.contains('is-complete');
             if (result.needs_weight && typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
           }
+          if (job.data.get('action') === 'move' && !queue.some(pending => pending.data.get('action') === 'move')) showOrder(savedOrder);
           say(message, true);
           if (conflicted) break;
           continue;
@@ -299,6 +371,10 @@
         }
         if (job.data.get('action') === 'timer' && job.data.get('command') === 'cancel') manualRestOpen = false;
         applyState(result.state);
+        if (result.order) {
+          savedOrder = result.order;
+          if (!queue.some(pending => pending.data.get('action') === 'move')) showOrder(savedOrder);
+        }
         if (result.records) {
           const summary = workout.querySelector('[data-workout-records]');
           if (summary) summary.innerHTML = result.records.summary;
@@ -385,6 +461,8 @@
         failed.form.querySelector('[aria-invalid], input:not([type=hidden])')?.focus(); return;
       }
     }
+    const routineChoice = finishDialog.querySelector('[data-update-source-routine]');
+    if (routineChoice) finishForm.elements.update_routine.checked = routineChoice.checked;
     finishForm.elements.confirm_unfinished.checked = true;
     finishApproved = true;
     finishForm.requestSubmit(finishForm.querySelector('button[value=finish]'));

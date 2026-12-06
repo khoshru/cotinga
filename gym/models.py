@@ -167,7 +167,7 @@ class RoutineExercise(models.Model):
     exercise = models.ForeignKey(Exercise, on_delete=models.RESTRICT)
     position = models.PositiveIntegerField(default=0)
     sets = models.PositiveSmallIntegerField(
-        default=3, validators=[MinValueValidator(1), MaxValueValidator(20)]
+        default=3, validators=[MinValueValidator(1), MaxValueValidator(30)]
     )
     reps = models.PositiveSmallIntegerField(
         default=10, validators=[MinValueValidator(1), MaxValueValidator(1000)]
@@ -218,6 +218,10 @@ class Workout(models.Model):
     )
     # Preserve routine record comparisons after a routine is deleted.
     routine_key = models.PositiveBigIntegerField(null=True, blank=True, editable=False)
+    # Compare the template as it was when this workout started before updating it.
+    routine_signature = models.CharField(
+        max_length=64, blank=True, default="", db_default="", editable=False
+    )
     name = models.CharField(max_length=100)
     date = models.DateField(default=timezone.localdate)
     notes = models.TextField(max_length=2000, blank=True)

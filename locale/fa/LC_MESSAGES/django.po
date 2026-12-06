@@ -3863,3 +3863,16 @@ msgstr "طناب زدن"
 
 msgid "Filters"
 msgstr "فیلترها"
+
+msgid "Your routine changed since this workout opened. Uncheck the routine update to finish this workout on its own."
+msgstr "روتین شما پس از باز شدن این تمرین تغییر کرده است. تیک به‌روزرسانی روتین را بردارید تا فقط این تمرین ثبت شود."
+
+msgid "This routine has been edited separately. Finishing will save this workout only."
+msgstr "این روتین جداگانه ویرایش شده است. با پایان دادن، فقط این تمرین ذخیره می‌شود."
+
+#, python-format
+msgid "Update routine “%(name)s” for next time"
+msgstr "روتین «%(name)s» برای دفعه بعد به‌روزرسانی شود"
+
+msgid "Save this exercise order, working sets, rest times, notes and latest working weights."
+msgstr "ترتیب حرکات، ست‌های اصلی، زمان استراحت، یادداشت‌ها و آخرین وزنه‌های ست‌های اصلی ذخیره شود."

@@ -1,0 +1,7 @@
+{% load i18n %}
+{% if session.routine_signature and not auto_update_routine %}
+<p class="help-text">{% translate "This routine has been edited separately. Finishing will save this workout only." %}</p>
+{% else %}
+<label class="check-label"><input type="checkbox" {% if for_submission %}name="update_routine"{% else %}data-update-source-routine{% endif %} {% if auto_update_routine %}checked{% endif %}><span>{% blocktranslate with name=source_routine.display_name %}Update routine “{{ name }}” for next time{% endblocktranslate %}</span></label>
+<p class="help-text">{% translate "Save this exercise order, working sets, rest times, notes and latest working weights." %}</p>
+{% endif %}

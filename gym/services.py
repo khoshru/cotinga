@@ -1,3 +1,5 @@
+import hashlib
+import json
 import math
 from collections import defaultdict
 from datetime import date, timedelta
@@ -115,7 +117,7 @@ def add_exercise(
         values = {field: getattr(target, field) if target else None for field in fields}
         if index < len(last_sets):
             for field in fields:
-                if field != "weight" or target is None or target.weight is None:
+                if values[field] is None:
                     values[field] = getattr(last_sets[index], field)
         if values["weight"] is None and exercise.mode == Exercise.Mode.BODYWEIGHT:
             values["weight"] = Decimal(0)
@@ -125,6 +127,70 @@ def add_exercise(
         }
         WorkoutSet.objects.create(workout_exercise=row, position=index, **values)
     return row
+
+
+def routine_signature(routine: Routine) -> str:
+    fields = (
+        "exercise_id",
+        "sets",
+        "reps",
+        "weight",
+        "seconds",
+        "distance",
+        "rest_seconds",
+        "group",
+        "notes",
+    )
+    ordered = list(routine.exercises.values_list(*fields))
+    return hashlib.sha256(json.dumps(ordered, default=str).encode()).hexdigest()
+
+
+def update_source_routine(workout: Workout, expected_signature: str) -> None:
+    routine = (
+        Routine.objects.select_for_update()
+        .filter(pk=workout.routine_id, user_id=workout.user_id, archived=False)
+        .first()
+        if workout.routine_id is not None
+        else None
+    )
+    if routine is None or routine_signature(routine) != (
+        workout.routine_signature or expected_signature
+    ):
+        raise ValueError(
+            gettext(
+                "Your routine changed since this workout opened. Uncheck the routine update to finish this workout on its own."
+            )
+        )
+
+    targets = []
+    for position, row in enumerate(workout.exercises.all()):
+        working_sets = [
+            entry for entry in row.sets.all() if entry.kind != WorkoutSet.Kind.WARMUP
+        ]
+        # Use the latest completed working set. Keep entered targets for movements skipped today.
+        target = next(
+            (entry for entry in reversed(working_sets) if entry.completed_at), None
+        )
+        if target is None and working_sets:
+            target = working_sets[0]
+        targets.append(
+            RoutineExercise(
+                routine=routine,
+                exercise_id=row.exercise_id,
+                position=position,
+                sets=max(1, len(working_sets)),
+                reps=target.reps if target and target.reps else 10,
+                weight=target.weight if target else None,
+                seconds=target.seconds if target and target.seconds else 60,
+                distance=target.distance if target else None,
+                rest_seconds=row.rest_seconds,
+                group=row.group,
+                notes=row.notes,
+            )
+        )
+    routine.exercises.all().delete()
+    RoutineExercise.objects.bulk_create(targets)
+    routine.save(update_fields=["updated_at"])
 
 
 def start_workout(user: User, data: dict[str, Any]) -> Workout:
@@ -139,6 +205,7 @@ def start_workout(user: User, data: dict[str, Any]) -> Workout:
         user=user,
         routine=routine,
         routine_key=routine.pk if routine else None,
+        routine_signature=routine_signature(routine) if routine else "",
         name=data.get("name") or (routine.name if routine else gettext("My workout")),
         date=data["date"],
         bodyweight=latest.weight if latest else None,

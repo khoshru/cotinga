@@ -358,6 +358,10 @@ def test_routine_build_update_reorder_duplicate_archive_and_restore(
         client.post(f"/gym/routines/{routine.pk}/up/", {"row": rows[0].pk}).status_code
         == 302
     )
+    moved = client.post(
+        f"/gym/routines/{routine.pk}/move/", {"row": rows[1].pk, "position": 2}, **JSON
+    )
+    assert moved.json()["order"] == [rows[0].pk, rows[1].pk]
     assert client.post(f"/gym/routines/{routine.pk}/duplicate/").status_code == 302
     copy = Routine.objects.filter(user=owner).exclude(pk=routine.pk).get()
     copied_row = copy.exercises.first()
@@ -680,6 +684,13 @@ def test_workout_rows_sets_options_reordering_and_save_as_routine(
     assert action(client, session, "down", row=row.pk).status_code == 200
     assert list(session.exercises.values_list("pk", flat=True)) == [other.pk, row.pk]
     assert action(client, session, "up", row=row.pk).status_code == 200
+    moved = action(client, session, "move", row=row.pk, position=2)
+    assert moved.json()["order"] == [other.pk, row.pk] and not moved.json()["reload"]
+    assert action(client, session, "move", row=row.pk, position=3).status_code == 400
+    assert action(client, session, "move", row=row.pk, position=1).json()["order"] == [
+        row.pk,
+        other.pk,
+    ]
     values = {
         f"exercise-{row.pk}-{key}": value
         for key, value in {"rest_seconds": 0, "group": "B", "notes": "Superset"}.items()
@@ -1057,6 +1068,87 @@ def test_routine_search_respects_owner_archive_and_equipment(
     assert len(ids) == 1
     found = Exercise.objects.get(pk=ids[0])
     assert found.owner == owner and not found.archived and found.equipment == "band"
+
+
+def test_finish_updates_linked_routine_and_next_session(
+    client: Client, owner: User
+) -> None:
+    routine = Routine.objects.create(user=owner, name="Home", name_ka="სახლი")
+    old = Exercise.objects.get(slug="prone-y-raise")
+    RoutineExercise.objects.create(routine=routine, exercise=old)
+    session_data = {"date": timezone.localdate(), "routine": routine.pk}
+    assert client.post("/gym/start/", session_data).status_code == 302
+    session = Workout.objects.get(user=owner, status="active")
+    page = client.get(f"/gym/workouts/{session.pk}/")
+    assert (
+        page.context["auto_update_routine"]
+        and b"data-update-source-routine" in page.content
+    )
+    replacement = Exercise.objects.get(slug="dumbbell-floor-press")
+    assert (
+        action(
+            client, session, "remove_exercise", row=session.exercises.get().pk
+        ).status_code
+        == 200
+    )
+    assert (
+        action(client, session, "add_exercise", exercise=replacement.pk).status_code
+        == 200
+    )
+    row = session.exercises.get()
+    first, second, third = list(row.sets.all())
+    assert (
+        complete(client, session, first, weight="2.50", kind="warmup").status_code
+        == 200
+    )
+    assert complete(client, session, second, weight="3.50", reps=7).status_code == 200
+    assert complete(client, session, third, weight="4.50", reps=9).status_code == 200
+    assert action(client, session, "finish", update_routine="on").status_code == 200
+    plan = routine.exercises.get()
+    assert (plan.exercise_id, plan.sets, plan.weight, plan.reps) == (
+        replacement.pk,
+        2,
+        Decimal("4.5"),
+        9,
+    )
+    assert Routine.objects.get(user=owner).name_ka == "სახლი"
+    assert row.sets.count() == 3
+    assert client.post("/gym/start/", session_data).status_code == 302
+    next_workout = Workout.objects.get(user=owner, status="active")
+    next_row = next_workout.exercises.get()
+    assert next_row.exercise_id == replacement.pk
+    assert (
+        list(next_row.sets.values_list("weight", "reps", "completed_at"))
+        == [(Decimal("4.5"), 9, None)] * 2
+    )
+
+
+def test_stale_routine_can_finish_without_overwriting_newer_plan(
+    client: Client, owner: User
+) -> None:
+    routine = Routine.objects.create(user=owner, name="Updated independently")
+    plan_row = RoutineExercise.objects.create(
+        routine=routine, exercise=Exercise.objects.get(slug="dumbbell-floor-press")
+    )
+    assert (
+        client.post(
+            "/gym/start/", {"date": timezone.localdate(), "routine": routine.pk}
+        ).status_code
+        == 302
+    )
+    session = Workout.objects.get(user=owner)
+    entry = session.exercises.get().sets.first()
+    assert entry is not None and complete(client, session, entry).status_code == 200
+    plan_row.reps = 15
+    plan_row.save()
+    response = action(
+        client, session, "finish", confirm_unfinished="on", update_routine="on"
+    )
+    assert response.status_code == 400 and "routine changed" in response.json()["error"]
+    assert session.status == "active" and routine.exercises.get().reps == 15
+    assert not client.get(f"/gym/workouts/{session.pk}/").context["auto_update_routine"]
+    assert finish(client, session).status_code == 200
+    assert session.status == "finished" and routine.exercises.get().reps == 15
 
 
 @pytest.mark.parametrize("value", ["3.5", "3,5", "۳٫۵"])

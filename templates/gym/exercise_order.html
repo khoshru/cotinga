@@ -1,0 +1,19 @@
+{% load i18n l10n %}
+{% if choices|length > 1 %}
+<form class="gym-order-controls" method="post" data-order-controls
+      {% if session %}data-gym-save action="{% url 'gym:workout-action' session.pk %}"
+      {% else %}action="{% url 'gym:routine-action' routine.pk 'move' %}"{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="row" value="{{ row.pk|unlocalize }}">
+  {% if session %}<input type="hidden" name="version" value="{{ session.version|unlocalize }}">{% endif %}
+  <input type="hidden" name="action" value="move">
+  <label class="sr-only" for="position-{{ row.pk|unlocalize }}">{% translate "Exercise order" %} · {% if session %}{{ row.display_name }}{% else %}{{ row.exercise.display_name }}{% endif %}</label>
+  <button class="icon-button gym-js-only" data-shift="-1" type="button" aria-label="{% translate 'Move exercise up' %}" {% if selected == 1 %}disabled{% endif %}>↑</button>
+  <select name="position" id="position-{{ row.pk|unlocalize }}">
+    {% for choice in choices %}<option value="{{ forloop.counter }}" {% if forloop.counter == selected %}selected{% endif %}>{{ forloop.counter }} / {{ choices|length }}</option>{% endfor %}
+  </select>
+  <button class="icon-button gym-js-only" data-shift="1" type="button" aria-label="{% translate 'Move exercise down' %}" {% if selected == choices|length %}disabled{% endif %}>↓</button>
+  <button type="submit" class="quiet-button gym-noscript-save">{% translate "Save changes" %}</button>
+  <span data-order-status role="status" aria-live="polite"></span>
+</form>
+{% endif %}

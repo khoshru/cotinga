@@ -3884,3 +3884,16 @@ msgstr "სახტუნაო თოკი"
 
 msgid "Filters"
 msgstr "ფილტრები"
+
+msgid "Your routine changed since this workout opened. Uncheck the routine update to finish this workout on its own."
+msgstr "ვარჯიშის გახსნის შემდეგ რუტინა შეიცვალა. მხოლოდ ამ ვარჯიშის დასასრულებლად მოხსენით რუტინის განახლების მონიშვნა."
+
+msgid "This routine has been edited separately. Finishing will save this workout only."
+msgstr "ეს რუტინა ცალკე შეიცვალა. დასრულებისას მხოლოდ ეს ვარჯიში შეინახება."
+
+#, python-format
+msgid "Update routine “%(name)s” for next time"
+msgstr "რუტინა „%(name)s“ შემდეგი ვარჯიშისთვის განახლდეს"
+
+msgid "Save this exercise order, working sets, rest times, notes and latest working weights."
+msgstr "შეინახეთ სავარჯიშოების ეს რიგი, სამუშაო სეტები, დასვენების დრო, ჩანაწერები და ბოლო სამუშაო წონები."
