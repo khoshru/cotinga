@@ -1057,3 +1057,18 @@ def test_routine_search_respects_owner_archive_and_equipment(
     assert len(ids) == 1
     found = Exercise.objects.get(pk=ids[0])
     assert found.owner == owner and not found.archived and found.equipment == "band"
+
+
+@pytest.mark.parametrize("value", ["3.5", "3,5", "۳٫۵"])
+def test_fractional_gym_weight_is_preserved(
+    client: Client, owner: User, value: str
+) -> None:
+    session, row = session_for(owner)
+    entry = row.sets.first()
+    assert entry is not None
+    assert complete(client, session, entry, weight=value).status_code == 200
+    entry.refresh_from_db()
+    assert entry.weight == Decimal("3.5")
+    assert complete(client, session, entry, weight="3.555").status_code == 400
+    entry.refresh_from_db()
+    assert entry.weight == Decimal("3.5")

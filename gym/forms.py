@@ -19,6 +19,19 @@ from .models import (
 )
 
 
+class GymDecimalInput(forms.TextInput):
+    """Accept the decimal key produced by English, Georgian and Persian keyboards."""
+
+    def __init__(self) -> None:
+        super().__init__(attrs={"inputmode": "decimal", "dir": "ltr"})
+
+    def value_from_datadict(self, data: Any, files: Any, name: str) -> Any:
+        value = super().value_from_datadict(data, files, name)
+        if isinstance(value, str):
+            return value.strip().replace(",", ".").replace("٫", ".")
+        return value
+
+
 class SecondsField(forms.CharField):
     def prepare_value(self, value: Any) -> Any:
         if isinstance(value, int):
@@ -146,6 +159,7 @@ class RoutineExerciseForm(forms.ModelForm):  # type: ignore[type-arg]
 
     class Meta:
         model = RoutineExercise
+        widgets = {"weight": GymDecimalInput, "distance": GymDecimalInput}
         fields = (
             "sets",
             "reps",
@@ -221,12 +235,7 @@ class SetForm(forms.ModelForm):  # type: ignore[type-arg]
             "rpe": _("Effort / RPE (1–10)"),
         }
         widgets = {
-            "weight": forms.NumberInput(
-                attrs={"step": ".01", "inputmode": "decimal", "dir": "ltr"}
-            ),
-            "distance": forms.NumberInput(
-                attrs={"step": ".01", "inputmode": "decimal", "dir": "ltr"}
-            ),
+            **dict.fromkeys(("weight", "distance", "rpe"), GymDecimalInput),
             "reps": forms.NumberInput(attrs={"inputmode": "numeric", "dir": "ltr"}),
         }
 
@@ -350,11 +359,7 @@ class BodyweightForm(forms.ModelForm):  # type: ignore[type-arg]
         model = Workout
         fields = ("bodyweight",)
         labels = {"bodyweight": _("Bodyweight for this workout (kg)")}
-        widgets = {
-            "bodyweight": forms.NumberInput(
-                attrs={"step": ".01", "inputmode": "decimal"}
-            )
-        }
+        widgets = {"bodyweight": GymDecimalInput}
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
